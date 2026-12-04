@@ -1,6 +1,11 @@
 # UnitMesh Java 21 SDK (`io.unitmesh:unitmesh-sdk`)
 
-Official Java 21 client and constant-time HMAC-SHA256 webhook verifier for the **UnitMesh** Global Virtual Banking & Open Payment Infrastructure.
+Official Java 21 SDK combining **OpenAPI Generator (`openapi-generator-maven-plugin`)** generated API clients & models for Identity, Payment, and Platform services with the ergonomic `UnitMeshClient` facade and constant-time HMAC-SHA256 `WebhookSignatureVerifier`.
+
+> **Virtual Units Notice:** All balances represent non-redeemable virtual units anchored on **UnitMesh HTS (Hỗ Trợ Số)** with zero real-world monetary value.
+
+- **Docs:** https://unitmesh.github.io/sdks/ · https://unitmesh.github.io/unitmesh-sdk-java/
+- **Unified API Hub:** https://unitmesh.github.io/api/
 
 ## Usage
 
@@ -10,32 +15,24 @@ UnitMeshClient client = UnitMeshClient.withApiKey(
     System.getenv("UNITMESH_API_KEY")
 );
 
-UnitMeshClient.Account account = client.createAccount("USD", "Game Treasury");
+UnitMeshClient.Account account = client.createAccount("HTS", "Game Treasury");
 UnitMeshClient.LedgerTransaction tx = client.transfer(
     account.id(),
     "UM1234567890",
     new BigDecimal("250.00"),
-    "USD",
-    "Quest reward",
+    "HTS",
+    "Quest reward in UnitMesh HTS",
     UUID.randomUUID().toString()
 );
 ```
 
-## Webhook Verification
+## OpenAPI Code Generation
 
-```java
-boolean valid = WebhookSignatureVerifier.verify(
-    rawBody,
-    signatureHeader,
-    timestampHeader,
-    eventIdHeader,
-    webhookSecret,
-    300L
-);
-```
-
-## Build & Test
+During `mvn compile` / `mvn test`, `openapi-generator-maven-plugin` automatically generates typed Java 21 native `HttpClient` clients from the bundled specs under `src/main/resources/openapi/`:
+- `io.unitmesh.sdk.generated.identity.*`
+- `io.unitmesh.sdk.generated.payment.*`
+- `io.unitmesh.sdk.generated.platform.*`
 
 ```bash
-mvn test
+mvn clean test
 ```

@@ -44,7 +44,7 @@ class UnitMeshSdkTest {
         server.createContext("/api/v1/transfers", exchange -> {
             capturedIdemKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
             capturedAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            String resp = "{\"success\":true,\"data\":{\"id\":\"tx-1\",\"reference\":\"TRF-001\",\"transactionType\":\"TRANSFER\",\"status\":\"POSTED\",\"amount\":\"250.00\",\"currencyCode\":\"USD\"},\"meta\":{},\"error\":null}";
+            String resp = "{\"success\":true,\"data\":{\"id\":\"tx-1\",\"reference\":\"TRF-001\",\"transactionType\":\"TRANSFER\",\"status\":\"POSTED\",\"amount\":\"250.00\",\"currencyCode\":\"HTS\"},\"meta\":{},\"error\":null}";
             byte[] bytes = resp.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, bytes.length);
             try (OutputStream os = exchange.getResponseBody()) { os.write(bytes); }
@@ -55,7 +55,7 @@ class UnitMeshSdkTest {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
             UnitMeshClient client = UnitMeshClient.withApiKey(baseUrl, "um_live_key");
             UnitMeshClient.LedgerTransaction tx = client.transfer(
-                    "acc-1", "UM1234567890", new BigDecimal("250.00"), "USD", "Test", "idem-java-1"
+                    "acc-1", "UM1234567890", new BigDecimal("250.00"), "HTS", "Test", "idem-java-1"
             );
             assertEquals("POSTED", tx.status());
             assertEquals("250.00", tx.amount());

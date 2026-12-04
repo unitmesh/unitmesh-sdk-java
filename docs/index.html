@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UnitMesh Java 21 SDK — Documentation</title>
+  <link rel="stylesheet" href="https://unitmesh.github.io/styles.css" />
+</head>
+<body data-unitmesh-page="sdks">
+  <div id="unitmesh-header"></div>
+  <main class="container" style="padding:3rem 1.5rem 5rem;max-width:1040px;margin:0 auto;">
+    <div style="margin-bottom:1.5rem;">
+      <a href="https://unitmesh.github.io/sdks/">&larr; Back to Official SDKs</a> &bull;
+      <a href="https://unitmesh.github.io/api/">Unified API Hub</a> &bull;
+      <a href="https://github.com/unitmesh/unitmesh-sdk-java">GitHub Repository</a>
+    </div>
+    <h1>io.unitmesh:unitmesh-sdk — Java 21 SDK</h1>
+    <p style="opacity:.82;max-width:740px;">
+      Official Java 21 SDK powered by <code>openapi-generator-maven-plugin</code> (generating native <code>java.net.http.HttpClient</code> clients for Identity, Payment, and Platform services) plus the ergonomic <code>UnitMeshClient</code> facade and constant-time HMAC-SHA256 <code>WebhookSignatureVerifier</code>.
+    </p>
+    <h2>Build &amp; OpenAPI Codegen</h2>
+    <pre><code>mvn clean test</code></pre>
+    <h2>Quickstart (UnitMesh HTS)</h2>
+    <pre><code>UnitMeshClient client = UnitMeshClient.withApiKey("http://localhost:8080", System.getenv("UNITMESH_API_KEY"));
+var account = client.createAccount("HTS", "Treasury");
+var tx = client.transfer(account.id(), "UM1234567890", new BigDecimal("250.00"), "HTS", "UnitMesh HTS payout", UUID.randomUUID().toString());</code></pre>
+  </main>
+  <div id="unitmesh-footer"></div>
+  <script src="https://unitmesh.github.io/site-chrome.js"></script>
+</body>
+</html>

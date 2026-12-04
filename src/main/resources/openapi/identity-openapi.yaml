@@ -1,0 +1,1468 @@
+openapi: 3.0.1
+info:
+  title: UnitMesh Identity Service API
+  description: "Global user identity, Argon2id authentication, rotating refresh-token\
+    \ sessions, RBAC, RS256 JWKS key rotation, and OAuth2 Authorization Code + PKCE\
+    \ delegated authorization for the UnitMesh virtual banking platform."
+  contact:
+    name: UnitMesh Platform
+    url: https://unitmesh.github.io
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  version: 1.0.0
+servers:
+- url: http://localhost:8080
+  description: UnitMesh Gateway
+- url: http://localhost:8081
+  description: Direct Identity Service
+security:
+- bearerAuth: []
+tags:
+- name: Discovery & JWKS
+  description: Public RS256 JSON Web Key Set and OpenID Connect discovery metadata
+- name: Users
+  description: "Authenticated user profile, session management, developer role opt-in,\
+    \ and public username lookup"
+- name: Internal
+  description: Internal service-to-service endpoints authenticated with X-Internal-Service-Token
+- name: OAuth2
+  description: OAuth2 Authorization Code + PKCE (S256) delegated access endpoints
+- name: Administration
+  description: "Admin user management, suspension/restoration, role assignments, JWT\
+    \ key rotation, and identity audit logs"
+- name: Authentication
+  description: "Registration, email verification, login, refresh rotation, logout,\
+    \ and password reset"
+paths:
+  /oauth2/token:
+    post:
+      tags:
+      - OAuth2
+      summary: Exchange authorization code or refresh token (JSON)
+      description: JSON variant of /oauth2/token supporting authorization_code (PKCE
+        S256) and refresh_token grants.
+      operationId: tokenForm
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              required:
+              - client_id
+              - grant_type
+              type: object
+              properties:
+                grant_type:
+                  type: string
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                code:
+                  type: string
+                redirect_uri:
+                  type: string
+                code_verifier:
+                  type: string
+                refresh_token:
+                  type: string
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+  /internal/v1/oauth-clients:
+    get:
+      tags:
+      - Internal
+      summary: List OAuth2 clients for a project
+      description: Lists all registered OAuth2 clients belonging to the specified
+        projectId.
+      operationId: listClients
+      parameters:
+      - name: projectId
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListOAuthClientResponse"
+      security:
+      - internalServiceToken: []
+    post:
+      tags:
+      - Internal
+      summary: Register or update an OAuth2 client
+      description: Called by Platform Service to register or update a project's OAuth2
+        PKCE client.
+      operationId: registerClient
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterClientRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseOAuthClientResponse"
+      security:
+      - internalServiceToken: []
+  /api/v1/users/me/developer-role:
+    post:
+      tags:
+      - Users
+      summary: Enable DEVELOPER role
+      description: Grants the DEVELOPER role to an ACTIVE user and returns a refreshed
+        access token.
+      operationId: enableDeveloperRole
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseDeveloperRoleResponse"
+  /api/v1/oauth/consent:
+    post:
+      tags:
+      - OAuth2
+      summary: Submit OAuth2 user consent
+      description: Approves or denies delegated access scopes and issues a single-use
+        authorization code when approved.
+      operationId: consent
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseConsentResponse"
+  /api/v1/auth/verify-email:
+    post:
+      tags:
+      - Authentication
+      summary: Verify email address
+      description: "Consumes a single-use verification token, sets user status to\
+        \ ACTIVE, and emits an identity.user.status_changed outbox event."
+      operationId: verifyEmail
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseUserSummary"
+  /api/v1/auth/resend-verification:
+    post:
+      tags:
+      - Authentication
+      summary: Resend email verification
+      description: Issues a fresh verification token for PENDING_VERIFICATION users
+        without enumerating account existence.
+      operationId: resendVerification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendVerificationRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Authentication
+      summary: Register a new global UnitMesh identity
+      description: Creates a user with status PENDING_VERIFICATION and sends a single-use
+        24h email verification token.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseUserSummary"
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - Authentication
+      summary: Rotate refresh token
+      description: Rotates the refresh token and issues a new access token. Reuse
+        of a rotated token revokes the entire session family.
+      operationId: refresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseAuthTokenResponse"
+  /api/v1/auth/password/reset:
+    post:
+      tags:
+      - Authentication
+      summary: Reset password
+      description: "Validates the single-use reset token, updates the Argon2id password\
+        \ hash, and revokes all active sessions."
+      operationId: resetPassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/auth/password/forgot:
+    post:
+      tags:
+      - Authentication
+      summary: Request password reset
+      description: Non-enumerating endpoint that emails a single-use 1-hour reset
+        token if the email exists.
+      operationId: forgotPassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/auth/logout:
+    post:
+      tags:
+      - Authentication
+      summary: Logout current session
+      description: Revokes the session associated with the provided refresh token.
+      operationId: logout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/auth/logout-all:
+    post:
+      tags:
+      - Authentication
+      summary: Logout all sessions
+      description: Revokes all active sessions for the authenticated user.
+      operationId: logoutAll
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Authentication
+      summary: Authenticate with credentials
+      description: Returns a 15-minute RS256 JWT access token and a 30-day refresh
+        token bound to a session family.
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseAuthTokenResponse"
+  /api/v1/admin/users/{id}/suspend:
+    post:
+      tags:
+      - Administration
+      summary: Suspend a user
+      description: "Sets user status to SUSPENDED, revokes all sessions and OAuth\
+        \ authorizations, and emits identity.user.status_changed atomically."
+      operationId: suspendUser
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SuspendUserRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseAdminUserResponse"
+  /api/v1/admin/users/{id}/roles:
+    post:
+      tags:
+      - Administration
+      summary: Manage user roles
+      description: "Grants, revokes, or replaces RBAC roles (USER, DEVELOPER, ADMIN)\
+        \ for a target user."
+      operationId: manageRoles
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManageRolesRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseAdminUserResponse"
+  /api/v1/admin/users/{id}/restore:
+    post:
+      tags:
+      - Administration
+      summary: Restore a suspended user
+      description: Restores user status to ACTIVE and emits identity.user.status_changed
+        atomically.
+      operationId: restoreUser
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreUserRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseAdminUserResponse"
+  /api/v1/admin/security/rotate-keys:
+    post:
+      tags:
+      - Administration
+      summary: Rotate RS256 JWT signing keys
+      description: Generates a new active RS256 signing key and retains previous keys
+        in JWKS until the rotation grace period expires.
+      operationId: rotateKeys
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseKeyRotationResponse"
+  /api/v1/users/me:
+    get:
+      tags:
+      - Users
+      summary: Get current user profile
+      description: "Returns the authenticated user's profile, roles, and verification\
+        \ status."
+      operationId: me
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseUserProfileResponse"
+    patch:
+      tags:
+      - Users
+      summary: Update current user profile
+      description: "Updates displayName, avatarUrl, bio, locale, timezone, and websiteUrl."
+      operationId: updateMe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseUserProfileResponse"
+  /oauth2/jwks:
+    get:
+      tags:
+      - Discovery & JWKS
+      summary: Get OAuth2 JSON Web Key Set alias
+      description: Alias for /.well-known/jwks.json.
+      operationId: oauth2Jwks
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /oauth2/authorize:
+    get:
+      tags:
+      - OAuth2
+      summary: Validate OAuth2 PKCE authorization request
+      description: "Validates client_id, redirect_uri, scopes, and PKCE S256 challenge;\
+        \ returns consent metadata or redirects browser to consent UI."
+      operationId: authorize
+      parameters:
+      - name: response_type
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: client_id
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: redirect_uri
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: scope
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: code_challenge
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: code_challenge_method
+        in: query
+        required: false
+        schema:
+          type: string
+          default: S256
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+  /internal/v1/users/lookup:
+    get:
+      tags:
+      - Internal
+      summary: Internal user lookup by username
+      description: Fallback lookup used by Payment Service when a user is not yet
+        present in its local cache.
+      operationId: internalLookup
+      parameters:
+      - name: username
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseInternalUserLookupResponse"
+      security:
+      - internalServiceToken: []
+  /api/v1/users/me/sessions:
+    get:
+      tags:
+      - Users
+      summary: List active sessions
+      description: "Lists all active, unexpired refresh-token sessions for the authenticated\
+        \ user."
+      operationId: sessions
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListSessionResponse"
+  /api/v1/users/lookup:
+    get:
+      tags:
+      - Users
+      summary: Public username lookup
+      description: "Returns only public identity fields (id, username, displayName,\
+        \ avatarUrl); never exposes email, password, or sessions."
+      operationId: publicLookup
+      parameters:
+      - name: username
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponsePublicUserLookupResponse"
+  /api/v1/admin/users:
+    get:
+      tags:
+      - Administration
+      summary: Search users (admin)
+      description: Paginated search of all UnitMesh identities by username/email/displayName
+        and optional status filter.
+      operationId: listUsers
+      parameters:
+      - name: query
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListAdminUserResponse"
+  /api/v1/admin/identity/audit-logs:
+    get:
+      tags:
+      - Administration
+      summary: List identity audit logs (gateway alias)
+      description: Gateway-routed alias for /api/v1/admin/audit-logs.
+      operationId: identityAuditLogs
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actorId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: targetId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListAuditLogResponse"
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+      - Administration
+      summary: List identity audit logs
+      description: "Paginated query over append-only identity_audit_logs with optional\
+        \ action, actorId, and targetId filters."
+      operationId: auditLogs
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actorId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: targetId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListAuditLogResponse"
+  /.well-known/openid-configuration:
+    get:
+      tags:
+      - Discovery & JWKS
+      summary: OpenID Connect discovery document
+      description: "Returns issuer, authorization, token, and JWKS endpoints and supported\
+        \ PKCE/signing algorithms."
+      operationId: openidConfiguration
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /.well-known/jwks.json:
+    get:
+      tags:
+      - Discovery & JWKS
+      summary: Get RS256 JSON Web Key Set
+      description: Publishes active and non-expired previous RS256 public keys for
+        JWT verification across key rotations.
+      operationId: jwks
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /internal/v1/oauth-clients/{clientId}:
+    delete:
+      tags:
+      - Internal
+      summary: Revoke an OAuth2 client
+      description: Revokes the OAuth2 client and all of its active authorizations.
+      operationId: revokeClient
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+      security:
+      - internalServiceToken: []
+  /api/v1/users/me/sessions/{sessionId}:
+    delete:
+      tags:
+      - Users
+      summary: Revoke a specific session
+      description: Revokes a single session owned by the authenticated user.
+      operationId: revokeSession
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+components:
+  schemas:
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+        refresh_token:
+          type: string
+        scope:
+          type: string
+    TokenRequest:
+      type: object
+      properties:
+        grant_type:
+          type: string
+        client_id:
+          type: string
+        client_secret:
+          type: string
+        code:
+          type: string
+        redirect_uri:
+          type: string
+        code_verifier:
+          type: string
+        refresh_token:
+          type: string
+    RegisterClientRequest:
+      required:
+      - clientName
+      - ownerUserId
+      - projectId
+      - redirectUris
+      - scopes
+      type: object
+      properties:
+        projectId:
+          type: string
+        ownerUserId:
+          type: string
+        clientName:
+          maxLength: 120
+          minLength: 0
+          type: string
+        redirectUris:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        confidential:
+          type: boolean
+        clientId:
+          type: string
+    ApiError:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: object
+    ApiMeta:
+      type: object
+      properties:
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    ApiResponseOAuthClientResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/OAuthClientResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    OAuthClientResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        clientId:
+          type: string
+        clientSecret:
+          type: string
+        projectId:
+          type: string
+        ownerUserId:
+          type: string
+        clientName:
+          type: string
+        redirectUris:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        requirePkce:
+          type: boolean
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ApiResponseDeveloperRoleResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/DeveloperRoleResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    DeveloperRoleResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/UserProfileResponse"
+        accessToken:
+          type: string
+    UserProfileResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+        status:
+          type: string
+        emailVerified:
+          type: boolean
+        emailVerifiedAt:
+          type: string
+          format: date-time
+        roles:
+          type: array
+          items:
+            type: string
+        bio:
+          type: string
+        locale:
+          type: string
+        timezone:
+          type: string
+        websiteUrl:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ConsentRequest:
+      required:
+      - clientId
+      - codeChallenge
+      - redirectUri
+      - scopes
+      type: object
+      properties:
+        clientId:
+          type: string
+        redirectUri:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        codeChallenge:
+          type: string
+        codeChallengeMethod:
+          type: string
+        state:
+          type: string
+        approved:
+          type: boolean
+        grantedAccountIds:
+          type: array
+          items:
+            type: string
+    ApiResponseConsentResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/ConsentResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ConsentResponse:
+      type: object
+      properties:
+        approved:
+          type: boolean
+        code:
+          type: string
+        state:
+          type: string
+        redirectUrl:
+          type: string
+    VerifyEmailRequest:
+      required:
+      - token
+      type: object
+      properties:
+        token:
+          type: string
+    ApiResponseUserSummary:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/UserSummary"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    UserSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+        status:
+          type: string
+        emailVerified:
+          type: boolean
+        roles:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+    ResendVerificationRequest:
+      type: object
+      properties:
+        email:
+          type: string
+    ApiResponseMapStringObject:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          additionalProperties:
+            type: object
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    RegisterRequest:
+      required:
+      - email
+      - password
+      - username
+      type: object
+      properties:
+        username:
+          maxLength: 64
+          minLength: 3
+          pattern: "^[a-zA-Z0-9._-]+$"
+          type: string
+        email:
+          maxLength: 255
+          minLength: 0
+          type: string
+        password:
+          maxLength: 128
+          minLength: 8
+          type: string
+        displayName:
+          maxLength: 120
+          minLength: 0
+          type: string
+    RefreshRequest:
+      required:
+      - refreshToken
+      type: object
+      properties:
+        refreshToken:
+          type: string
+    ApiResponseAuthTokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/AuthTokenResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    AuthTokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        tokenType:
+          type: string
+        expiresIn:
+          type: integer
+          format: int64
+        sessionId:
+          type: string
+        user:
+          $ref: "#/components/schemas/UserSummary"
+    ResetPasswordRequest:
+      required:
+      - newPassword
+      - token
+      type: object
+      properties:
+        token:
+          type: string
+        newPassword:
+          maxLength: 128
+          minLength: 8
+          type: string
+    ForgotPasswordRequest:
+      required:
+      - email
+      type: object
+      properties:
+        email:
+          type: string
+    LogoutRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+    LoginRequest:
+      required:
+      - password
+      type: object
+      properties:
+        identifier:
+          type: string
+        email:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+    SuspendUserRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    AdminUserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+        status:
+          type: string
+        emailVerified:
+          type: boolean
+        emailVerifiedAt:
+          type: string
+          format: date-time
+        roles:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ApiResponseAdminUserResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/AdminUserResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ManageRolesRequest:
+      type: object
+      properties:
+        action:
+          type: string
+        role:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    RestoreUserRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    ApiResponseKeyRotationResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/KeyRotationResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    KeyRotationResponse:
+      type: object
+      properties:
+        activeKid:
+          type: string
+        previousKids:
+          type: array
+          items:
+            type: string
+        previousKeysExpireAt:
+          type: string
+          format: date-time
+    UpdateProfileRequest:
+      type: object
+      properties:
+        displayName:
+          maxLength: 120
+          minLength: 1
+          type: string
+        avatarUrl:
+          maxLength: 512
+          minLength: 0
+          type: string
+        bio:
+          maxLength: 500
+          minLength: 0
+          type: string
+        locale:
+          maxLength: 32
+          minLength: 0
+          type: string
+        timezone:
+          maxLength: 64
+          minLength: 0
+          type: string
+        websiteUrl:
+          maxLength: 512
+          minLength: 0
+          type: string
+    ApiResponseUserProfileResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/UserProfileResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseInternalUserLookupResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/InternalUserLookupResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    InternalUserLookupResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        status:
+          type: string
+        emailVerified:
+          type: boolean
+    ApiResponseListOAuthClientResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/OAuthClientResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseListSessionResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    SessionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        familyId:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    ApiResponsePublicUserLookupResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/PublicUserLookupResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    PublicUserLookupResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+    ApiResponseListAdminUserResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUserResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseListAuditLogResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    AuditLogResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        actorType:
+          type: string
+        actorId:
+          type: string
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        metadata:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      description: RS256 JWT access token issued by UnitMesh Identity Service
+      scheme: bearer
+      bearerFormat: JWT
+    internalServiceToken:
+      type: apiKey
+      description: Shared secret token for internal service-to-service endpoints under
+        /internal/v1/**
+      name: X-Internal-Service-Token
+      in: header

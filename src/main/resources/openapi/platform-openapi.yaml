@@ -1,0 +1,1779 @@
+openapi: 3.0.1
+info:
+  title: UnitMesh Platform Service API
+  description: "Developer projects, API keys, short-lived Project JWT/JWKS, signed\
+    \ webhooks, developer request logs, and platform administration for UnitMesh."
+  contact:
+    name: UnitMesh Platform Team
+    url: https://unitmesh.github.io
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  version: 1.0.0
+servers:
+- url: http://localhost:8080
+  description: UnitMesh Gateway
+- url: http://localhost:8083
+  description: Direct Platform Service
+security:
+- bearerAuth: []
+tags:
+- name: Projects
+  description: Developer project management
+- name: API Key Auth
+  description: Exchange a raw Project API key for a short-lived scoped Project JWT
+- name: Webhooks
+  description: "Webhook endpoints, delivery logs, and manual retries"
+- name: Project Integrations
+  description: OAuth2 clients (via Identity Service) and application accounts (via
+    Payment Service)
+- name: Internal Events
+  description: Authenticated internal outbox event consumer
+- name: Platform Admin
+  description: "Administrative inspection and management of projects, API keys, webhooks,\
+    \ and audit logs"
+- name: JWKS
+  description: Platform RS256 public key set for verifying Project JWTs
+- name: API Keys
+  description: "Project API key creation, listing, and revocation"
+- name: Developer Logs
+  description: Per-project API request logs
+paths:
+  /api/v1/projects/{id}/permissions:
+    get:
+      tags:
+      - Projects
+      summary: List configured permission scopes for a project
+      operationId: getPermissions
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListString"
+    put:
+      tags:
+      - Projects
+      summary: Replace configured permission scopes for a project
+      operationId: updatePermissions
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePermissionsRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListString"
+  /internal/v1/events/{eventType}:
+    post:
+      tags:
+      - Internal Events
+      summary: Idempotently consume an outbox integration event and enqueue matching
+        webhook deliveries
+      operationId: consumeEvent
+      parameters:
+      - name: eventType
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IntegrationEventRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseEventIngestResponse"
+  /api/v1/projects:
+    get:
+      tags:
+      - Projects
+      summary: List projects owned by the authenticated user
+      operationId: listProjects
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListProjectResponse"
+    post:
+      tags:
+      - Projects
+      summary: Create a developer project
+      operationId: createProject
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseProjectResponse"
+  /api/v1/projects/{id}/webhooks:
+    get:
+      tags:
+      - Webhooks
+      summary: List webhooks configured for a project
+      operationId: listWebhooks
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListWebhookResponse"
+    post:
+      tags:
+      - Webhooks
+      summary: Create a webhook endpoint for a project (signing secret returned ONCE)
+      operationId: createWebhook
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWebhookRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseWebhookCreatedResponse"
+  /api/v1/projects/{id}/webhooks/{webhookId}/deliveries/{deliveryId}/retry:
+    post:
+      tags:
+      - Webhooks
+      summary: Manually retry a failed or dead-lettered webhook delivery
+      operationId: retryDelivery
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: webhookId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: deliveryId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseWebhookDeliveryResponse"
+  /api/v1/projects/{id}/oauth-clients:
+    get:
+      tags:
+      - Project Integrations
+      summary: List OAuth2 clients for a project via Identity Service
+      operationId: listOAuthClients
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseObject"
+    post:
+      tags:
+      - Project Integrations
+      summary: Register an OAuth2 client for a project via Identity Service
+      operationId: createOAuthClient
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOAuthClientRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseObject"
+  /api/v1/projects/{id}/api-keys:
+    get:
+      tags:
+      - API Keys
+      summary: List API keys for a project (never exposes secrets)
+      operationId: listApiKeys
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListApiKeySummaryResponse"
+    post:
+      tags:
+      - API Keys
+      summary: Create an API key for a project (raw secret returned ONCE)
+      operationId: createApiKey
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseApiKeyCreatedResponse"
+  /api/v1/projects/{id}/accounts:
+    get:
+      tags:
+      - Project Integrations
+      summary: List APPLICATION accounts for a project via Payment Service
+      operationId: listProjectAccounts
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseObject"
+    post:
+      tags:
+      - Project Integrations
+      summary: Create an APPLICATION account for a project via Payment Service
+      operationId: createProjectAccount
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectAccountRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseObject"
+  /api/v1/auth/api-key/token:
+    post:
+      tags:
+      - API Key Auth
+      summary: Exchange a raw Project API key (X-API-Key header or JSON body) for
+        a 5-minute RS256 Project JWT
+      operationId: exchangeToken
+      parameters:
+      - name: X-API-Key
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExchangeTokenRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseProjectTokenResponse"
+  /api/v1/admin/platform/rotate-keys:
+    post:
+      tags:
+      - Platform Admin
+      summary: Rotate Platform RS256 Project JWT signing key
+      operationId: rotatePlatformKeys
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/projects/{id}:
+    get:
+      tags:
+      - Projects
+      summary: Get a project by ID (owner only)
+      operationId: getProject
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseProjectResponse"
+    patch:
+      tags:
+      - Projects
+      summary: Update a project (owner only)
+      operationId: updateProject
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseProjectResponse"
+  /api/v1/projects/{id}/webhooks/{webhookId}:
+    delete:
+      tags:
+      - Webhooks
+      summary: Delete a webhook endpoint
+      operationId: deleteWebhook
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: webhookId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+    patch:
+      tags:
+      - Webhooks
+      summary: "Update a webhook endpoint (URL, events, status, or rotate signing\
+        \ secret)"
+      operationId: updateWebhook
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: webhookId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWebhookRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseWebhookResponse"
+  /api/v1/admin/projects/{id}/status:
+    patch:
+      tags:
+      - Platform Admin
+      summary: "Update project status (ACTIVE, SUSPENDED, ARCHIVED)"
+      operationId: updateProjectStatus
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectStatusRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseProjectResponse"
+  /platform/.well-known/jwks.json:
+    get:
+      tags:
+      - JWKS
+      summary: Retrieve Platform public JWKS (RFC 7517)
+      operationId: jwks
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /.well-known/jwks.json:
+    get:
+      tags:
+      - JWKS
+      summary: Retrieve Platform public JWKS (RFC 7517)
+      operationId: jwks_1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+  /api/v1/projects/{id}/webhooks/{webhookId}/deliveries:
+    get:
+      tags:
+      - Webhooks
+      summary: List delivery attempts for a webhook
+      operationId: listDeliveries
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: webhookId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - DELIVERED
+          - FAILED
+          - DEAD_LETTER
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListWebhookDeliveryResponse"
+  /api/v1/projects/{id}/logs:
+    get:
+      tags:
+      - Developer Logs
+      summary: List paginated API request logs for a project
+      operationId: listLogs
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: statusCode
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: method
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListApiRequestLogResponse"
+  /api/v1/admin/webhooks:
+    get:
+      tags:
+      - Platform Admin
+      summary: List all configured webhooks across projects
+      operationId: listWebhooks_1
+      parameters:
+      - name: projectId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListWebhookResponse"
+  /api/v1/admin/webhooks/deliveries:
+    get:
+      tags:
+      - Platform Admin
+      summary: Inspect webhook delivery attempts across projects
+      operationId: listWebhookDeliveries
+      parameters:
+      - name: webhookId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: projectId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - DELIVERED
+          - FAILED
+          - DEAD_LETTER
+      - name: eventType
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListWebhookDeliveryResponse"
+  /api/v1/admin/projects:
+    get:
+      tags:
+      - Platform Admin
+      summary: List all developer projects with optional filters
+      operationId: listProjects_1
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - ARCHIVED
+      - name: ownerUserId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListProjectResponse"
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+      - Platform Admin
+      summary: Inspect append-only platform audit logs
+      operationId: listAuditLogs
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actorId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: targetType
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListAuditLogResponse"
+  /api/v1/admin/platform/audit-logs:
+    get:
+      tags:
+      - Platform Admin
+      summary: Inspect append-only platform audit logs
+      operationId: listAuditLogs_1
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actorId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: targetType
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListAuditLogResponse"
+  /api/v1/admin/api-keys:
+    get:
+      tags:
+      - Platform Admin
+      summary: List all project API keys with optional filters
+      operationId: listApiKeys_1
+      parameters:
+      - name: projectId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+          - EXPIRED
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          default: "createdAt,desc"
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseListApiKeySummaryResponse"
+  /api/v1/projects/{id}/oauth-clients/{clientId}:
+    delete:
+      tags:
+      - Project Integrations
+      summary: Revoke an OAuth2 client for a project via Identity Service
+      operationId: deleteOAuthClient
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseObject"
+  /api/v1/projects/{id}/api-keys/{keyId}:
+    delete:
+      tags:
+      - API Keys
+      summary: Revoke an API key
+      operationId: revokeApiKey
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+  /api/v1/admin/api-keys/{keyId}:
+    delete:
+      tags:
+      - Platform Admin
+      summary: Revoke any project API key
+      operationId: revokeApiKey_1
+      parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ApiResponseMapStringObject"
+components:
+  schemas:
+    UpdatePermissionsRequest:
+      required:
+      - scopes
+      type: object
+      properties:
+        scopes:
+          type: array
+          items:
+            type: string
+    ApiError:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties:
+            type: object
+    ApiMeta:
+      type: object
+      properties:
+        requestId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    ApiResponseListString:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            type: string
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    IntegrationEventRequest:
+      required:
+      - eventId
+      - producer
+      type: object
+      properties:
+        eventId:
+          type: string
+        eventType:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        producer:
+          type: string
+        aggregateId:
+          type: string
+        payload:
+          type: object
+          additionalProperties:
+            type: object
+    ApiResponseEventIngestResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/EventIngestResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    EventIngestResponse:
+      type: object
+      properties:
+        eventId:
+          type: string
+        eventType:
+          type: string
+        duplicate:
+          type: boolean
+        deliveriesScheduled:
+          type: integer
+          format: int32
+    CreateProjectRequest:
+      required:
+      - name
+      - slug
+      type: object
+      properties:
+        name:
+          maxLength: 120
+          minLength: 2
+          type: string
+        slug:
+          maxLength: 100
+          minLength: 2
+          pattern: "^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$"
+          type: string
+        description:
+          maxLength: 500
+          minLength: 0
+          type: string
+    ApiResponseProjectResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/ProjectResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ProjectResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        ownerUserId:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - ARCHIVED
+        permissions:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateWebhookRequest:
+      required:
+      - subscribedEvents
+      - url
+      type: object
+      properties:
+        url:
+          maxLength: 512
+          minLength: 0
+          pattern: ^https?://.+
+          type: string
+        description:
+          maxLength: 255
+          minLength: 0
+          type: string
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+    ApiResponseWebhookCreatedResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/WebhookCreatedResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    WebhookCreatedResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+        signingSecret:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ApiResponseWebhookDeliveryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/WebhookDeliveryResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    WebhookDeliveryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        webhookId:
+          type: string
+        projectId:
+          type: string
+        eventId:
+          type: string
+        eventType:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING
+          - DELIVERED
+          - FAILED
+          - DEAD_LETTER
+        attemptCount:
+          type: integer
+          format: int32
+        maxAttempts:
+          type: integer
+          format: int32
+        nextAttemptAt:
+          type: string
+          format: date-time
+        lastHttpStatus:
+          type: integer
+          format: int32
+        lastLatencyMs:
+          type: integer
+          format: int64
+        lastError:
+          type: string
+        lastAttemptAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateOAuthClientRequest:
+      required:
+      - clientName
+      - redirectUris
+      - scopes
+      type: object
+      properties:
+        clientName:
+          maxLength: 120
+          minLength: 2
+          type: string
+        redirectUris:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+    ApiResponseObject:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    CreateApiKeyRequest:
+      required:
+      - name
+      - scopes
+      type: object
+      properties:
+        name:
+          maxLength: 120
+          minLength: 2
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expiresInDays:
+          maximum: 3650
+          minimum: 1
+          type: integer
+          format: int32
+        expiresAt:
+          type: string
+          format: date-time
+    ApiKeyCreatedResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        name:
+          type: string
+        keyPrefix:
+          type: string
+        apiKey:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+          - EXPIRED
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    ApiResponseApiKeyCreatedResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/ApiKeyCreatedResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    CreateProjectAccountRequest:
+      required:
+      - accountName
+      - currencyCode
+      type: object
+      properties:
+        currencyCode:
+          maxLength: 32
+          minLength: 2
+          type: string
+        accountName:
+          maxLength: 120
+          minLength: 2
+          type: string
+    ExchangeTokenRequest:
+      type: object
+      properties:
+        apiKey:
+          type: string
+    ApiResponseProjectTokenResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/ProjectTokenResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ProjectTokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+        expiresIn:
+          type: integer
+          format: int64
+        projectId:
+          type: string
+        keyPrefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+    ApiResponseMapStringObject:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          additionalProperties:
+            type: object
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name:
+          maxLength: 120
+          minLength: 2
+          type: string
+        description:
+          maxLength: 500
+          minLength: 0
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - ARCHIVED
+    UpdateWebhookRequest:
+      type: object
+      properties:
+        url:
+          maxLength: 512
+          minLength: 0
+          pattern: ^https?://.+
+          type: string
+        description:
+          maxLength: 255
+          minLength: 0
+          type: string
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        rotateSecret:
+          type: boolean
+    ApiResponseWebhookResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/WebhookResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    WebhookResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+        signingSecretHint:
+          type: string
+        rotatedSigningSecret:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - DISABLED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    UpdateProjectStatusRequest:
+      required:
+      - status
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - ARCHIVED
+        reason:
+          maxLength: 500
+          minLength: 0
+          type: string
+    ApiResponseListProjectResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseListWebhookResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseListWebhookDeliveryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDeliveryResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiRequestLogResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        apiKeyId:
+          type: string
+        requestId:
+          type: string
+        httpMethod:
+          type: string
+        path:
+          type: string
+        statusCode:
+          type: integer
+          format: int32
+        latencyMs:
+          type: integer
+          format: int64
+        clientIp:
+          type: string
+        userAgent:
+          type: string
+        errorCode:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ApiResponseListApiRequestLogResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiRequestLogResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiKeySummaryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        name:
+          type: string
+        keyPrefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+          - EXPIRED
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    ApiResponseListApiKeySummaryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKeySummaryResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    ApiResponseListAuditLogResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditLogResponse"
+        meta:
+          $ref: "#/components/schemas/ApiMeta"
+        error:
+          $ref: "#/components/schemas/ApiError"
+    AuditLogResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        actorType:
+          type: string
+        actorId:
+          type: string
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: object
+        createdAt:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      description: Identity Service User JWT (RS256) or Platform Service Project JWT
+        (RS256)
+      name: Authorization
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      description: Raw Project API key exchanged at POST /api/v1/auth/api-key/token
+      name: X-API-Key
+      in: header
+    internalServiceToken:
+      type: apiKey
+      description: Service-to-service authentication token for /internal/v1/** endpoints
+      name: X-Internal-Service-Token
+      in: header
